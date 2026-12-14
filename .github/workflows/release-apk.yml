@@ -159,9 +159,14 @@ jobs:
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          printf '%s' "$KEYSTORE_B64" | base64 -d > examples/android/bmoe-release.jks
-          printf '%s\n' "storeFile=bmoe-release.jks" "storePassword=$STORE_PASSWORD" \
-            "keyAlias=$KEY_ALIAS" "keyPassword=$KEY_PASSWORD" > examples/android/keystore.properties
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > examples/android/bmoe-release.jks
+            printf '%s\n' "storeFile=bmoe-release.jks" "storePassword=$STORE_PASSWORD" \
+              "keyAlias=$KEY_ALIAS" "keyPassword=$KEY_PASSWORD" > examples/android/keystore.properties
+          else
+            echo "fork dry run without release secrets: release APK stays unsigned, debug APK is debug-signed"
+            rm -f examples/android/bmoe-release.jks examples/android/keystore.properties
+          fi
 
       - name: Build APKs
         run: |
