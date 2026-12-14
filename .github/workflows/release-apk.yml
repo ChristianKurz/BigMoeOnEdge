@@ -34,6 +34,10 @@ permissions:
 
 env:
   NDK_VERSION: "27.2.12479018"
+  # The engine build image, pinned by digest; the cache key carries the start of the same digest
+  # so a new pin is a cache miss, never a stale image. Also the local tag after docker load.
+  TOOLCHAIN_IMAGE: ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf
+  TOOLCHAIN_CACHE: arm64-android-v0.8-e39e5e9c
 
 jobs:
   tag:
@@ -83,10 +87,39 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      # The image is 2.4 GB compressed and changes only with its digest, so a cached tarball skips
+      # the pull. The key names the digest, so editing the pin is a miss, never a stale image.
+      - name: Restore the Snapdragon toolchain image
+        id: image
+        uses: actions/cache/restore@v6
+        with:
+          path: /home/runner/${{ env.TOOLCHAIN_CACHE }}.tar
+          key: toolchain-${{ runner.os }}-${{ env.TOOLCHAIN_CACHE }}
+
+      - name: Load or pull the Snapdragon toolchain image
+        id: toolchain
+        run: |
+          TAR="/home/runner/$TOOLCHAIN_CACHE.tar"
+          if [ "${{ steps.image.outputs.cache-hit }}" = "true" ]; then
+            docker load -i "$TAR"
+          else
+            docker pull "$TOOLCHAIN_IMAGE"
+            docker tag "$TOOLCHAIN_IMAGE" "$TOOLCHAIN_CACHE"
+            docker save -o "$TAR" "$TOOLCHAIN_CACHE"
+          fi
+          echo "image=$TOOLCHAIN_CACHE" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the Snapdragon toolchain image
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /home/runner/${{ env.TOOLCHAIN_CACHE }}.tar
+          key: toolchain-${{ runner.os }}-${{ env.TOOLCHAIN_CACHE }}
+
       - name: Build the engine with the Hexagon, Vulkan and OpenCL backends (arm64)
         run: |
           docker run --rm -e OUT=/workspace/build-android -v "$PWD:/workspace" \
-            ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf \
+            "${{ steps.toolchain.outputs.image }}" \
             bash /workspace/scripts/build-hexagon-android.sh
 
       # The build's bin directory and the DSP skels, mirroring scripts/stage-hexagon-jnilibs.ps1:
@@ -129,9 +162,28 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            examples/android/**/*.gradle
+            examples/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Restore the Android NDK
+        id: ndk
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
 
       - name: Install NDK
+        if: steps.ndk.outputs.cache-hit != 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+
+      - name: Keep the Android NDK
+        if: steps.ndk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: ndk-${{ runner.os }}-${{ env.NDK_VERSION }}
 
       - uses: actions/download-artifact@v8
         with:
