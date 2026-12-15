@@ -501,6 +501,12 @@ void choose_spec(Plan & p,
                  const Placement & projected,
                  const PlanRequest & req,
                  const PlannerPolicy & pol);
+// A whole model held on a device that reads the host's own memory (a phone's NPU): arm n-gram
+// drafts, since a verify batch there reads no more of the model than one token does.
+void choose_ngram_resident(Plan & p,
+                           const HardwareProfile & hw,
+                           const ModelProfile & m,
+                           const PlanRequest & req);
 
 // rule_cache_warm.cpp
 void choose_record_unstreamed(Plan & p, const ModelProfile & m, const PlanRequest & req);
