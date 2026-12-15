@@ -83,11 +83,38 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      # ccache over the C/C++ objects: the toolchain image is pinned, so a rebuild of the same
+      # submodule and CMake inputs reuses every object. The image lacks ccache; it is installed
+      # into the ephemeral container each run (a few seconds) and the cache lives in the mounted
+      # workspace. Keyed on the submodule commit and the build inputs, like gpu-modules.yml.
+      - name: Key for the compiler cache
+        id: ccache_key
+        run: |
+          LLAMA="$(git rev-parse HEAD:third_party/llama.cpp)"
+          INPUTS="$( { cat CMakeLists.txt; cat scripts/build-hexagon-android.sh; cat scripts/android-gpu-deps.sh; cat .github/workflows/release-apk.yml; } | tr -d '\r' | sha256sum | cut -c1-16)"
+          echo "key=ccache-${{ runner.os }}-$LLAMA-$INPUTS" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ${{ steps.ccache_key.outputs.key }}
+
       - name: Build the engine with the Hexagon, Vulkan and OpenCL backends (arm64)
         run: |
-          docker run --rm -e OUT=/workspace/build-android -v "$PWD:/workspace" \
-            ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf \
-            bash /workspace/scripts/build-hexagon-android.sh
+          mkdir -p "$PWD/.ccache"
+          docker run --rm -e OUT=/workspace/build-android \
+            -v "$PWD:/workspace" -v "$PWD/.ccache:/ccache" -e CCACHE_DIR=/ccache \
+            "ghcr.io/snapdragon-toolchain/arm64-android@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf" \
+            bash -lc 'command -v ccache >/dev/null || (apt-get update -qq && apt-get install -y -qq ccache >/dev/null); bash /workspace/scripts/build-hexagon-android.sh && rc=0 || rc=$?; ccache -s; exit $rc'
+
+      - name: Keep the compiler cache
+        if: steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ${{ steps.ccache_key.outputs.key }}
 
       # The build's bin directory and the DSP skels, mirroring scripts/stage-hexagon-jnilibs.ps1:
       # nothing else the build tree holds can ride into the APK. The CLI and the server ship as
