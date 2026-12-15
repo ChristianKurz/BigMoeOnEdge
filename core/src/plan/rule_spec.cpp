@@ -134,8 +134,10 @@ void choose_ngram_resident(Plan & p,
     if (budget == 0 || m.file_bytes > budget) return;
     const KnobTrialConfig & t = c.trial;
     if (t.device_tier >= 0 || t.width_side >= 0 || t.shared_device_side >= 0 || t.spec_side >= 0 ||
-        t.staging_side >= 0 || !t.answer_device.empty())
-        return; // one trial a load: the draft waits for a decision already pending
+        t.staging_side >= 0)
+        return; // a timed trial disables rate timing on a drafting load, so the draft waits for it
+    // An untimed answer check (answer_device alone) is not a timed trial and runs raw decodes; it
+    // is left to proceed beside the draft.
     std::string devices;
     for (const auto & e : c.device_split)
         if (e.second > 0) devices += (devices.empty() ? "" : ", ") + e.first;
