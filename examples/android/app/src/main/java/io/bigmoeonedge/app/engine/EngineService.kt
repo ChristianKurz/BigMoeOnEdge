@@ -3,9 +3,11 @@ package io.bigmoeonedge.app.engine
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import io.bigmoeonedge.app.MainActivity
 import android.os.IBinder
 import android.os.PowerManager
 import android.system.Os
@@ -241,7 +243,7 @@ class EngineService : Service() {
                 if (watcher == null) watcher = scope.launch { follow() }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startServer() {
@@ -330,12 +332,31 @@ class EngineService : Service() {
 
     private fun notification(text: String): Notification {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Engine", NotificationManager.IMPORTANCE_LOW))
+        val channel = NotificationChannel(CHANNEL, "Engine", NotificationManager.IMPORTANCE_DEFAULT)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
+        nm.createNotificationChannel(channel)
+        // Tapping the ongoing notification opens the app through its launcher intent (a fresh task
+        // with the singleActivity launch rules, as the launcher does); its action stops the engine.
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            ?: Intent(this, MainActivity::class.java)
+        val open = PendingIntent.getActivity(
+            this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, EngineService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         return Notification.Builder(this, CHANNEL)
             .setContentTitle("BigMoeOnEdge")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop serving", stop)
             .build()
     }
 
